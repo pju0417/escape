@@ -311,12 +311,12 @@ function view(s) {
   const f = s.flags;
   return {
     wsdoor: { open: !!f.wsDoor }, ghdoor: { open: !!f.ghDoor },
-    fireplace: { icon: f.fireLit ? '🔥' : '🪵' },
-    stove: { icon: f.stoveLit ? '🔥' : '♨️' },
-    pot: { icon: f.bloom ? '🌸' : '🥀' },
-    glass: { icon: f.glassOpen ? '🌳' : f.cracked ? '💥' : '🪟' },
-    gate: { icon: f.gateOpen ? '🌊' : '⛓️' },
-    fusebox: { icon: f.power ? '💡' : '⚡' },
+    front: { open: !!f.frontOpen }, drawer: { open: !!f.drawerOpen },
+    fireplace: { lit: !!f.fireLit }, stove: { lit: !!f.stoveLit },
+    fountain: { empty: !!f.gotValve }, pot: { bloom: !!f.bloom },
+    glass: { open: !!f.glassOpen, cracked: !!f.cracked },
+    gate: { open: !!f.gateOpen, valve: !!f.gateValve },
+    fusebox: { open: !!f.boxOpen, on: !!f.power },
   };
 }
 

@@ -256,8 +256,11 @@ function update(dt) {
   if (typing()) dx = dy = 0;
   if (dx || dy) {
     path = []; pending = null;
-    const n = Math.hypot(dx, dy), step = SPEED * dt;
-    const nx = my.x + (dx / n) * step, ny = my.y + (dy / n) * step;
+    // 카메라가 보는 방향 기준으로 움직인다
+    const yaw = window.camYaw || 0, cs = Math.cos(yaw), sn = Math.sin(yaw);
+    const wx = dx * cs + dy * sn, wy = dy * cs - dx * sn;
+    const n = Math.hypot(wx, wy), step = SPEED * dt;
+    const nx = my.x + (wx / n) * step, ny = my.y + (wy / n) * step;
     if (free(nx, my.y)) my.x = nx;
     if (free(my.x, ny)) my.y = ny;
   } else if (path.length) {
@@ -281,110 +284,11 @@ function update(dt) {
   }
 }
 
-// ───────── 그리기 ─────────
-const cv = $('#cv'), g = cv.getContext('2d');
-let T = 40, camX = 0, camY = 0, vw = 0, vh = 0;
-const EMOJI = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
-function resize() {
-  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
-  vw = r.width; vh = r.height;
-  cv.width = Math.round(vw * d); cv.height = Math.round(vh * d);
-}
-addEventListener('resize', resize);
-cv.addEventListener('pointerdown', (e) => {
-  const r = cv.getBoundingClientRect();
-  clickTile(Math.floor((e.clientX - r.left + camX) / T), Math.floor((e.clientY - r.top + camY) / T));
-});
+// ───────── 화면 (3D 렌더링은 view3d.js) ─────────
+function resize() { if (window.resize3d) window.resize3d(); }
 function roomOf(x, y) {
   for (const [id, r] of Object.entries(M.rooms)) if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return id;
   return null;
-}
-function label(text, x, y, color) {
-  g.font = `600 ${Math.max(11, T * 0.3)}px system-ui, sans-serif`;
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  const w = g.measureText(text).width + 10, h = Math.max(16, T * 0.42);
-  g.fillStyle = 'rgba(12,9,7,.82)';
-  g.beginPath(); g.roundRect(x - w / 2, y - h / 2, w, h, 5); g.fill();
-  g.fillStyle = color || '#fff';
-  g.fillText(text, x, y + 1);
-}
-function drawPlayer(x, y, color, name, online) {
-  const px = x * T, py = y * T;
-  g.globalAlpha = online ? 1 : 0.35;
-  g.fillStyle = 'rgba(0,0,0,.35)';
-  g.beginPath(); g.ellipse(px, py + T * 0.3, T * 0.28, T * 0.1, 0, 0, 7); g.fill();
-  g.fillStyle = color; g.strokeStyle = '#1b1408'; g.lineWidth = 2;
-  g.beginPath(); g.arc(px, py, T * 0.3, 0, 7); g.fill(); g.stroke();
-  g.fillStyle = '#1b1408';
-  g.beginPath(); g.arc(px - T * 0.1, py - T * 0.04, T * 0.045, 0, 7); g.arc(px + T * 0.1, py - T * 0.04, T * 0.045, 0, 7); g.fill();
-  label(name, px, py - T * 0.62, color);
-  g.globalAlpha = 1;
-}
-function draw() {
-  const d = devicePixelRatio || 1;
-  g.setTransform(d, 0, 0, d, 0, 0);
-  g.fillStyle = '#0b0908'; g.fillRect(0, 0, vw, vh);
-  T = Math.max(Math.min(vw / M.W, vh / M.H), 36);
-  const mw = M.W * T, mh = M.H * T;
-  camX = mw <= vw ? (mw - vw) / 2 : Math.max(0, Math.min(mw - vw, my.x * T - vw / 2));
-  camY = mh <= vh ? (mh - vh) / 2 : Math.max(0, Math.min(mh - vh, my.y * T - vh / 2));
-  g.translate(-camX, -camY);
-
-  // 벽
-  g.fillStyle = '#231c17'; g.fillRect(0, 0, mw, mh);
-  // 방 바닥
-  for (const [id, r] of Object.entries(M.rooms)) {
-    const seen = st.visited.includes(id);
-    g.fillStyle = seen ? r.floor : '#100d0b';
-    g.fillRect(r.x * T, r.y * T, r.w * T, r.h * T);
-    if (seen) {
-      g.fillStyle = 'rgba(0,0,0,.09)';
-      for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if ((x + y) % 2) g.fillRect(x * T, y * T, T, T);
-      g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(r.x * T, r.y * T, r.w * T, T * 0.14);
-    }
-    g.font = `700 ${T * 0.42}px system-ui, sans-serif`; g.textAlign = 'left'; g.textBaseline = 'top';
-    g.fillStyle = seen ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.12)';
-    g.fillText(seen ? r.name : '?', (r.x + 0.25) * T, (r.y + r.h - 0.75) * T);
-  }
-  g.fillStyle = '#4a3a2c';
-  for (const [x, y] of M.gaps) g.fillRect(x * T, y * T, T, T);
-
-  // 물건
-  const hot = nearest();
-  for (const o of M.objs) {
-    if (!st.visited.includes(o.room)) continue;
-    const v = st.objs[o.id] || {}, x = o.x * T, y = o.y * T;
-    if (o.door && v.open) { g.fillStyle = '#4a3a2c'; g.fillRect(x, y, T, T); continue; }
-    g.fillStyle = o.exit ? '#5b4426' : o.door ? '#4b3524' : 'rgba(0,0,0,.28)';
-    g.beginPath(); g.roundRect(x + 2, y + 2, T - 4, T - 4, T * 0.18); g.fill();
-    if (o === hot) { g.strokeStyle = '#f0b651'; g.lineWidth = 2.5; g.stroke(); }
-    else if (o.exit) { g.strokeStyle = 'rgba(240,182,81,.45)'; g.lineWidth = 1.5; g.stroke(); }
-    g.font = `${T * 0.62}px ${EMOJI}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
-    g.fillText(v.icon || o.icon, x + T / 2, y + T / 2 + T * 0.04);
-  }
-  // 지하실의 어둠
-  if (!st.light && st.visited.includes('basement')) {
-    const r = M.rooms.basement;
-    g.fillStyle = 'rgba(4,4,8,.93)'; g.fillRect(r.x * T, r.y * T, r.w * T, r.h * T);
-    g.font = `700 ${T * 0.42}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = 'rgba(255,255,255,.25)';
-    g.fillText('캄캄하다…', (r.x + r.w / 2) * T, (r.y + r.h / 2) * T);
-  }
-  // 이동 목표
-  if (path.length) {
-    const t = path[path.length - 1];
-    g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = 2;
-    g.beginPath(); g.arc(t.x * T, t.y * T, T * 0.18, 0, 7); g.stroke();
-  }
-  // 플레이어
-  for (const p of st.players) {
-    if (p.id === pid) continue;
-    const o = others[p.id];
-    if (o) drawPlayer(o.x, o.y, p.color, p.name, p.online);
-  }
-  const meP = st.players.find((p) => p.id === pid);
-  if (meP) drawPlayer(my.x, my.y, meP.color, meP.name, true);
-  if (hot && visible(hot)) label((sel ? M.items[sel].icon + ' → ' : '') + hot.name, (hot.x + 0.5) * T, (hot.y - 0.28) * T, '#f0b651');
 }
 
 let lastT = performance.now(), lastSec = -1;
@@ -393,7 +297,7 @@ function frame(now) {
   lastT = now;
   if (M && st && st.phase !== 'lobby') {
     if (st.phase === 'playing') update(dt);
-    draw();
+    if (window.render3d) window.render3d();
     const left = st.phase === 'playing' ? Math.max(0, Math.ceil((st.endsAt - (Date.now() + clockOff)) / 1000)) : 0;
     if (left !== lastSec) {
       lastSec = left;
