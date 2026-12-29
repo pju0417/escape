@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>태엽 박사의 저택 — 온라인 방탈출</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="home" class="screen">
+  <div class="card">
+    <h1>🏚️ 태엽 박사의 저택</h1>
+    <p class="sub">친구들과 함께하는 온라인 방탈출 · 2~6인 · 60분</p>
+    <label>닉네임<input id="name" maxlength="12" placeholder="닉네임" autocomplete="off"></label>
+    <button id="createBtn" class="primary">새 방 만들기</button>
+    <div class="or">또는</div>
+    <label>방 코드<input id="code" maxlength="4" placeholder="예: ABCD" autocomplete="off"></label>
+    <button id="joinBtn">코드로 입장</button>
+    <p id="homeErr" class="err"></p>
+  </div>
+</div>
+
+<div id="wait" class="screen hidden">
+  <div class="card">
+    <h2>대기실</h2>
+    <p class="sub">방 코드</p>
+    <div id="waitCode" class="bigcode"></div>
+    <button id="copyBtn">초대 링크 복사</button>
+    <ul id="waitPlayers"></ul>
+    <button id="startBtn" class="primary">게임 시작</button>
+    <p class="sub small">모두 들어온 뒤 아무나 시작을 누르면 됩니다. 게임 도중에 들어오는 것도 가능합니다.</p>
+  </div>
+</div>
+
+<div id="game" class="hidden">
+  <header>
+    <span id="roomTag"></span>
+    <span id="where"></span>
+    <span id="timer">60:00</span>
+    <button id="hintBtn">💡 힌트</button>
+  </header>
+  <main>
+    <div id="stage">
+      <canvas id="cv"></canvas>
+      <div id="narr" class="hidden"><b id="narrTitle"></b><p id="narrText"></p></div>
+      <div id="help">이동: 화면 클릭 / WASD · 조사: 물건 클릭 / E · 아이템 사용: 가방에서 고른 뒤 물건 클릭</div>
+    </div>
+    <aside>
+      <section>
+        <h3>🎒 팀 가방 <small>(모두가 함께 씁니다)</small></h3>
+        <div id="inv"></div>
+        <div id="itemDesc"></div>
+      </section>
+      <nav>
+        <button data-tab="feedWrap" class="on">소식·채팅</button>
+        <button data-tab="clues">📓 단서 수첩 <span id="clueCount"></span></button>
+      </nav>
+      <div id="feedWrap" class="tab">
+        <div id="feed"></div>
+        <form id="chatForm"><input id="chatInput" maxlength="300" placeholder="메시지 입력…" autocomplete="off"><button>전송</button></form>
+      </div>
+      <div id="clues" class="tab hidden"></div>
+    </aside>
+  </main>
+</div>
+
+<div id="modal" class="overlay hidden">
+  <form class="card" id="codeForm">
+    <h3 id="modalTitle"></h3>
+    <p id="modalPrompt" class="sub"></p>
+    <input id="codeInput" inputmode="numeric" autocomplete="off">
+    <div class="row"><button type="button" id="codeCancel">취소</button><button class="primary">입력</button></div>
+  </form>
+</div>
+
+<div id="end" class="overlay hidden">
+  <div class="card">
+    <div id="endStars"></div>
+    <h2 id="endTitle"></h2>
+    <p id="endText"></p>
+    <p id="endStats" class="sub"></p>
+    <button id="againBtn" class="primary">대기실로 돌아가 다시 하기</button>
+  </div>
+</div>
+
+<script src="client.js"></script>
+</body>
+</html>
