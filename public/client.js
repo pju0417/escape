@@ -11,7 +11,7 @@ let others = {};                   // id -> {x,y,tx,ty}
 const my = { x: 18.5, y: 16.5 };
 let path = [], pending = null, sel = null, lastEpoch = null, clockOff = 0, askObj = null;
 const keys = {};
-const SPEED = 5.5, RANGE = 1.6;
+const SPEED = 4.2, RANGE = 1.6;
 
 // ───────── 네트워크 ─────────
 function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
@@ -182,7 +182,7 @@ addEventListener('keydown', (e) => {
   if (typing() || !st || st.phase !== 'playing') return;
   const k = e.key.toLowerCase();
   if (k === 'enter') { $('#chatInput').focus(); e.preventDefault(); return; }
-  if (k === 'e' || k === ' ') { e.preventDefault(); const o = nearest(); if (o) act(o); return; }
+  if (k === 'e' || k === ' ') { e.preventDefault(); const o = (window.aimed && window.aimed()) || nearest(); if (o) act(o); return; }
   if (k === 'escape') { sel = null; renderUI(); return; }
   keys[k] = true;
 });
@@ -200,7 +200,7 @@ function free(x, y) {
          !solid(Math.floor(x - r), Math.floor(y + r)) && !solid(Math.floor(x + r), Math.floor(y + r));
 }
 function near(o) { return Math.max(Math.abs(my.x - (o.x + 0.5)), Math.abs(my.y - (o.y + 0.5))) <= RANGE; }
-function visible(o) { return st.visited.includes(o.room) && !(o.room === 'basement' && !st.light); }
+function visible(o) { return !(o.room === 'basement' && !st.light && !o.exit); }
 function nearest() {
   let best = null, bd = 9;
   for (const o of M.objs) {
@@ -238,7 +238,7 @@ function findPath(goals) {
 function clickTile(tx, ty) {
   if (!st || st.phase !== 'playing') return;
   const o = objAt[tx + ',' + ty];
-  if (o && !(o.door && st.objs[o.id].open) && st.visited.includes(o.room)) {
+  if (o && !(o.door && st.objs[o.id].open)) {
     if (near(o)) { path = []; pending = null; return act(o); }
     const p = findPath([[o.x + 1, o.y], [o.x - 1, o.y], [o.x, o.y + 1], [o.x, o.y - 1]].filter(([x, y]) => !solid(x, y)));
     if (p) { path = p; pending = o; }
@@ -251,7 +251,7 @@ function clickTile(tx, ty) {
 
 let lastSent = 0, sentX = 0, sentY = 0;
 function update(dt) {
-  let dx = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0);
+  let dx = (keys.d ? 1 : 0) - (keys.a ? 1 : 0); // ←/→ 는 시점 회전 (view3d.js)
   let dy = (keys.s || keys.arrowdown ? 1 : 0) - (keys.w || keys.arrowup ? 1 : 0);
   if (typing()) dx = dy = 0;
   if (dx || dy) {
@@ -293,7 +293,7 @@ function roomOf(x, y) {
 
 let lastT = performance.now(), lastSec = -1;
 function frame(now) {
-  const dt = Math.min(0.05, (now - lastT) / 1000);
+  const dt = Math.min(0.1, (now - lastT) / 1000);
   lastT = now;
   if (M && st && st.phase !== 'lobby') {
     if (st.phase === 'playing') update(dt);

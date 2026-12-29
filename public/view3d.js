@@ -1,4 +1,4 @@
-// 3D 화면: three.js로 저택·가구·캐릭터를 그리고, 카메라 조작과 클릭 판정을 맡는다.
+// 3D 화면(1인칭): three.js로 저택·가구·캐릭터를 그리고, 시점 조작과 클릭 판정을 맡는다.
 // 게임 상태(M, st, my, others, path, sel …)는 client.js의 전역 변수를 그대로 읽는다.
 import * as THREE from './vendor/three.module.min.js';
 
@@ -6,15 +6,17 @@ const cv = document.querySelector('#cv'), labels = document.querySelector('#labe
 const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#0b0908');
-const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 200);
+scene.background = new THREE.Color('#0a1020');
+scene.fog = new THREE.Fog(0x000000, 0.5, 90);
+const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 200);
 const ambient = new THREE.AmbientLight(0xfff1dd, 1.4);
 const sun = new THREE.DirectionalLight(0xffffff, 1.3);
 sun.position.set(8, 20, 12);
 scene.add(ambient, sun);
 
-const WALL_H = 1.3;
-let yaw = 0, pitch = 1.0, dist = 13;
+const WALL_H = 2.6, EYE = 1.45;
+let yaw = 0, pitch = -0.12; // yaw 0 = 북쪽을 봄, 양수 = 왼쪽으로 돎
+camera.rotation.order = 'YXZ';
 window.camYaw = 0;
 
 // ───────── 모델 조립 도구 ─────────
@@ -141,33 +143,38 @@ const models = {
 };
 
 // ───────── 월드 만들기 ─────────
-let built = false, objG = {}, covers = {}, dark, players = {}, marker, ring;
+let built = false, objG = {}, walls, curtain, players = {}, marker, ring;
 function build() {
   built = true;
   const cc = document.createElement('canvas'); cc.width = cc.height = 2;
   const x2 = cc.getContext('2d'); x2.fillStyle = '#fff'; x2.fillRect(0, 0, 2, 2); x2.fillStyle = '#dcdcdc'; x2.fillRect(0, 0, 1, 1); x2.fillRect(1, 1, 1, 1);
   const tex = (w, h) => { const t = new THREE.CanvasTexture(cc); t.magFilter = THREE.NearestFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(w / 2, h / 2); t.colorSpace = THREE.SRGBColorSpace; return t; };
   const slab = (x, y, w, h, m, top) => { const p = new THREE.Mesh(new THREE.BoxGeometry(w, 0.2, h), m); p.position.set(x + w / 2, top - 0.1, y + h / 2); scene.add(p); return p; };
-  slab(-1, -1, M.W + 2, M.H + 2, mat(0x15110e), -0.02);
+  const PASS = mat(0x4a3a2c), CEIL = mat(0x3a322b);
   for (const [id, r] of Object.entries(M.rooms)) {
     slab(r.x, r.y, r.w, r.h, new THREE.MeshLambertMaterial({ color: r.floor, map: tex(r.w, r.h) }), 0);
-    const c = new THREE.Mesh(new THREE.BoxGeometry(r.w, WALL_H, r.h), mat(0x0d0a08)); // 아직 못 가 본 방을 덮는 뚜껑
-    c.position.set(r.x + r.w / 2, WALL_H / 2 + 0.01, r.y + r.h / 2);
-    scene.add(c); covers[id] = c;
+    // 온실은 유리 지붕
+    slab(r.x, r.y, r.w, r.h, id === 'greenhouse' ? mat(0x9fd8e8, { transparent: true, opacity: 0.25 }) : CEIL, WALL_H + 0.2);
   }
-  for (const [x, y] of M.gaps) slab(x, y, 1, 1, mat(0x4a3a2c), 0);
-  for (const o of M.objs) if (o.door || o.exit) slab(o.x, o.y, 1, 1, mat(0x4a3a2c), 0);
-  const b = M.rooms.basement;
-  dark = new THREE.Mesh(new THREE.BoxGeometry(b.w, WALL_H, b.h), new THREE.MeshBasicMaterial({ color: 0x030306, transparent: true, opacity: 0.93 }));
-  dark.position.set(b.x + b.w / 2, WALL_H / 2 + 0.02, b.y + b.h / 2);
-  scene.add(dark);
+  for (const [x, y] of M.gaps) { slab(x, y, 1, 1, PASS, 0); slab(x, y, 1, 1, CEIL, WALL_H + 0.2); }
+  const WALL = mat(0xa89a86);
+  for (const o of M.objs) if (o.door || o.exit) {
+    slab(o.x, o.y, 1, 1, PASS, 0);
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(1, WALL_H - 1.6, 1), WALL); // 문 위쪽 벽
+    lintel.position.set(o.x + 0.5, (WALL_H + 1.6) / 2, o.y + 0.5);
+    scene.add(lintel);
+  }
   // 벽
   const cells = [];
   for (let y = 0; y < M.H; y++) for (let x = 0; x < M.W; x++) if (!floor.has(x + ',' + y) && !objAt[x + ',' + y]) cells.push([x, y]);
-  const walls = new THREE.InstancedMesh(new THREE.BoxGeometry(1, WALL_H, 1), mat(0xa89a86), cells.length);
+  walls = new THREE.InstancedMesh(new THREE.BoxGeometry(1, WALL_H, 1), WALL, cells.length);
   const m4 = new THREE.Matrix4();
   cells.forEach(([x, y], i) => walls.setMatrixAt(i, m4.makeTranslation(x + 0.5, WALL_H / 2, y + 0.5)));
   scene.add(walls);
+  // 불빛이 없을 때 지하실 입구를 가리는 어둠
+  curtain = new THREE.Mesh(new THREE.PlaneGeometry(1, WALL_H), new THREE.MeshBasicMaterial({ color: 0x020204, side: THREE.DoubleSide, fog: false }));
+  curtain.position.set(18.5, WALL_H / 2, 10.05);
+  scene.add(curtain);
   // 물건
   for (const o of M.objs) {
     const g = new THREE.Group();
@@ -188,6 +195,7 @@ function playerMesh(p) {
   cyl(g, 0.16, 0.24, 0.55, m);
   ball(g, 0.2, m, 0, 0.78, 0);
   ball(g, 0.035, 0x1b1408, -0.08, 0.82, 0.17); ball(g, 0.035, 0x1b1408, 0.08, 0.82, 0.17);
+  g.scale.setScalar(1.6); // 사람 키에 맞춘다
   const el = document.createElement('div');
   el.className = 'plabel'; el.style.color = p.color;
   labels.appendChild(el);
@@ -196,13 +204,33 @@ function playerMesh(p) {
 }
 
 // ───────── 매 프레임 ─────────
-const v3 = new THREE.Vector3();
+const v3 = new THREE.Vector3(), ray = new THREE.Raycaster();
 function place(el, x, y, z) {
   v3.set(x, y, z).project(camera);
   const on = v3.z < 1 && Math.abs(v3.x) < 1.1 && Math.abs(v3.y) < 1.1;
   el.style.display = on ? '' : 'none';
   if (on) el.style.transform = `translate(-50%,-100%) translate(${((v3.x + 1) / 2) * cv.clientWidth}px,${((1 - v3.y) / 2) * cv.clientHeight}px)`;
 }
+// 벽에 가려 보이지 않는 지점인지
+function hidden(x, y, z) {
+  v3.set(x, y, z).sub(camera.position);
+  const d = v3.length();
+  ray.set(camera.position, v3.normalize());
+  ray.far = d;
+  const blocked = ray.intersectObject(walls).length > 0;
+  ray.far = Infinity;
+  return blocked;
+}
+// 화면의 한 점이 가리키는 물건 (없으면 null)
+function objUnder(nx, ny) {
+  ray.setFromCamera(new THREE.Vector2(nx, ny), camera);
+  const hit = ray.intersectObjects([walls, ...Object.values(objG).filter((g) => g.visible)], true).find((h) => h.object.visible);
+  const o = hit && hit.object.userData.obj;
+  return o && visible(o) && !(o.door && st.objs[o.id].open) ? o : null;
+}
+// 화면 한가운데(조준점)로 바라보고 있는, 손이 닿는 물건 — E 키가 우선 이것을 쓴다
+window.aimed = () => { const o = built ? objUnder(0, 0) : null; return o && near(o) ? o : null; };
+
 const hotEl = document.createElement('div');
 hotEl.className = 'plabel hot';
 labels.appendChild(hotEl);
@@ -216,23 +244,45 @@ window.resize3d = () => {
 };
 addEventListener('resize', window.resize3d);
 
+const turnTo = (target, k) => { let d = target - yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); yaw += d * k; };
+let lastT = 0, prevX = 0, prevY = 0, face = null, drag = null;
 window.render3d = () => {
-  if (!built) { build(); window.resize3d(); }
-  const t = performance.now() / 1000;
+  if (!built) { build(); window.resize3d(); prevX = my.x; prevY = my.y; }
+  const t = performance.now() / 1000, dt = Math.min(0.1, t - lastT);
+  lastT = t;
+  const here = roomOf(my.x, my.y), blind = here === 'basement' && !st.light;
   ambient.intensity = st.power ? 2.1 : 1.4;
   sun.intensity = st.power ? 1.6 : 1.0;
-  for (const id in covers) covers[id].visible = !st.visited.includes(id);
-  dark.visible = !st.light && st.visited.includes('basement');
+  scene.fog.far = blind ? 2.2 : 90;
+  curtain.visible = !st.light;
   for (const o of M.objs) {
     const g = objG[o.id];
-    g.visible = st.visited.includes(o.room);
+    g.visible = o.room !== 'basement' || st.light || o.exit;
     if (g.userData.update) g.userData.update(st.objs[o.id] || {}, t, st);
   }
-  // 플레이어
+  // 시점: 방향키로 돌기, 길 따라 걸을 때는 가는 방향을 자동으로 바라본다
+  if (!/INPUT|TEXTAREA/.test(document.activeElement.tagName)) yaw += ((keys.arrowleft ? 1 : 0) - (keys.arrowright ? 1 : 0)) * 2.4 * dt;
+  const mx = my.x - prevX, my_ = my.y - prevY;
+  prevX = my.x; prevY = my.y;
+  if (pending) face = pending;
+  if (!drag) {
+    if (path.length > 0 && Math.hypot(mx, my_) > 0.002) turnTo(Math.atan2(-mx, -my_), Math.min(1, dt * 7));
+    else if (face && !path.length) {
+      const want = Math.atan2(-(face.x + 0.5 - my.x), -(face.y + 0.5 - my.y));
+      turnTo(want, Math.min(1, dt * 9));
+      if (Math.abs(Math.atan2(Math.sin(want - yaw), Math.cos(want - yaw))) < 0.03) face = null;
+    }
+  } else face = null;
+  if (!path.length && !pending && face && Math.hypot(face.x + 0.5 - my.x, face.y + 0.5 - my.y) > 2.5) face = null;
+  window.camYaw = yaw;
+  camera.position.set(my.x, EYE, my.y);
+  camera.rotation.set(pitch, yaw, 0);
+  camera.updateMatrixWorld();
+  // 다른 플레이어 (내 모습은 그리지 않는다)
   const seen = {};
   for (const p of st.players) {
-    const pos = p.id === pid ? my : others[p.id];
-    if (!pos) continue;
+    const pos = others[p.id];
+    if (p.id === pid || !pos) continue;
     seen[p.id] = 1;
     const P = players[p.id] || (players[p.id] = playerMesh(p));
     const dx = pos.x - P.lx, dz = pos.y - P.lz;
@@ -240,52 +290,46 @@ window.render3d = () => {
     P.lx = pos.x; P.lz = pos.y;
     P.g.position.set(pos.x, 0, pos.y);
     P.m.opacity = p.online ? 1 : 0.35;
+    const dark = !st.light && roomOf(pos.x, pos.y) === 'basement';
+    P.g.visible = !dark || blind;
     P.el.textContent = p.name;
-    P.pos = pos;
+    if (blind ? Math.hypot(pos.x - my.x, pos.y - my.y) > 2 : dark || hidden(pos.x, 1.2, pos.y)) P.el.style.display = 'none';
+    else place(P.el, pos.x, 1.75, pos.y);
   }
   for (const id in players) if (!seen[id]) { scene.remove(players[id].g); players[id].el.remove(); delete players[id]; }
-  // 카메라
-  const cp = Math.cos(pitch);
-  camera.position.set(my.x + dist * Math.sin(yaw) * cp, dist * Math.sin(pitch), my.y + dist * Math.cos(yaw) * cp);
-  camera.lookAt(my.x, 0.5, my.y);
-  camera.updateMatrixWorld();
-  for (const id in players) place(players[id].el, players[id].pos.x, 1.15, players[id].pos.y);
-  // 강조 표시
-  const hot = st.phase === 'playing' ? nearest() : null;
-  ring.visible = !!hot;
+  // 강조 표시: 바라보는 물건 우선, 없으면 가장 가까운 물건
+  const hot = st.phase === 'playing' ? window.aimed() || nearest() : null;
+  ring.visible = !!hot && !blind;
   hotEl.style.display = 'none';
   if (hot) {
     ring.position.set(hot.x + 0.5, 0.03, hot.y + 0.5);
-    if (visible(hot)) { hotEl.textContent = (sel ? M.items[sel].icon + ' → ' : '') + hot.name; place(hotEl, hot.x + 0.5, 1.9, hot.y + 0.5); }
+    if (visible(hot)) { hotEl.textContent = (sel ? M.items[sel].icon + ' → ' : '') + hot.name + ' [E]'; place(hotEl, hot.x + 0.5, 1.75, hot.y + 0.5); }
   }
   marker.visible = path.length > 0;
   if (path.length) marker.position.set(path[path.length - 1].x, 0.03, path[path.length - 1].y);
   renderer.render(scene, camera);
 };
 
-// ───────── 입력: 드래그 = 카메라 회전, 짧게 누르기 = 이동/조사, 휠 = 확대 ─────────
-const ray = new THREE.Raycaster(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+// ───────── 입력: 드래그 = 둘러보기, 짧게 누르기 = 그곳으로 이동/물건 조사 ─────────
+const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 function pick(cx, cy) {
   const r = cv.getBoundingClientRect();
-  ray.setFromCamera(new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), camera);
-  const hit = ray.intersectObjects(Object.values(objG).filter((g) => g.visible), true).find((h) => h.object.visible);
-  if (hit && visible(hit.object.userData.obj)) { const o = hit.object.userData.obj; return clickTile(o.x, o.y); }
-  if (ray.ray.intersectPlane(ground, v3)) clickTile(Math.floor(v3.x), Math.floor(v3.z));
+  const nx = ((cx - r.left) / r.width) * 2 - 1, ny = -((cy - r.top) / r.height) * 2 + 1;
+  const o = objUnder(nx, ny);
+  if (o) return clickTile(o.x, o.y);
+  ray.setFromCamera(new THREE.Vector2(nx, ny), camera);
+  const wall = ray.intersectObject(walls)[0];
+  if (ray.ray.intersectPlane(ground, v3) && !(wall && wall.distance < v3.distanceTo(camera.position))) clickTile(Math.floor(v3.x), Math.floor(v3.z));
 }
-let drag = null;
 cv.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, moved: false }; cv.setPointerCapture(e.pointerId); });
 cv.addEventListener('pointermove', (e) => {
   if (!drag) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   if (!drag.moved && Math.hypot(dx, dy) < 7) return;
   drag.moved = true; drag.x = e.clientX; drag.y = e.clientY;
-  yaw -= dx * 0.007;
-  pitch = Math.max(0.45, Math.min(1.45, pitch + dy * 0.005));
-  window.camYaw = yaw;
+  yaw += dx * 0.005;
+  pitch = Math.max(-1.2, Math.min(1.2, pitch + dy * 0.004));
 });
 cv.addEventListener('pointerup', (e) => { if (drag && !drag.moved) pick(e.clientX, e.clientY); drag = null; });
 cv.addEventListener('pointercancel', () => { drag = null; });
-cv.addEventListener('wheel', (e) => { e.preventDefault(); dist = Math.max(5, Math.min(30, dist * (e.deltaY > 0 ? 1.1 : 0.9))); }, { passive: false });
 cv.addEventListener('contextmenu', (e) => e.preventDefault());
-document.querySelector('#zoomIn').onclick = () => { dist = Math.max(5, dist * 0.8); };
-document.querySelector('#zoomOut').onclick = () => { dist = Math.min(30, dist * 1.25); };
