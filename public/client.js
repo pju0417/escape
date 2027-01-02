@@ -53,6 +53,7 @@ const on = {
     m.feed.forEach(addFeed);
   },
   state(m) {
+    if (st && st.phase === 'playing' && m.phase === 'ended') (m.ending.id === 'timeout' ? Snd.lose : Snd.win)();
     st = m;
     clockOff = m.now - Date.now();
     const meP = m.players.find((p) => p.id === pid);
@@ -69,7 +70,7 @@ const on = {
     renderUI();
   },
   pos(m) { const o = others[m.id]; if (o) { o.tx = m.x; o.ty = m.y; } },
-  msg(m) { narrate(m.title, m.text); },
+  msg(m) { narrate(m.title, m.text); if (/틀렸다|열리지 않는다|잠겨 있다|꿈쩍도|너무 어두워서|너무 멀다/.test(m.text)) Snd.deny(); },
   ask(m) {
     askObj = m.obj;
     $('#modalTitle').textContent = m.title;
@@ -79,7 +80,16 @@ const on = {
     $('#modal').classList.remove('hidden');
     inp.focus();
   },
-  feed(m) { addFeed(m.entry); },
+  feed(m) {
+    addFeed(m.entry);
+    const x = m.entry.text;
+    if (m.entry.kind === 'chat') Snd.click();
+    else if (x.startsWith('🎒')) Snd.pickup();
+    else if (x.startsWith('📓')) Snd.clue();
+    else if (x.startsWith('💡 저택')) Snd.power();
+    else if (/^(💥|🚨)/.test(x)) Snd.smash();
+    else if (/^(🔓|🗄️)/.test(x)) Snd.unlock();
+  },
 };
 
 // ───────── 화면 / UI ─────────
@@ -149,6 +159,8 @@ $('#copyBtn').onclick = async () => {
   setTimeout(() => ($('#copyBtn').textContent = '초대 링크 복사'), 1500);
 };
 $('#hintBtn').onclick = () => { if (confirm('힌트를 쓰면 팀 전체에 공개되고 최종 평가에 반영됩니다. 볼까요?')) send({ t: 'hint' }); };
+$('#muteBtn').textContent = Snd.muted ? '🔇' : '🔊';
+$('#muteBtn').onclick = () => { $('#muteBtn').textContent = Snd.toggle() ? '🔇' : '🔊'; };
 $('#narr').onclick = () => $('#narr').classList.add('hidden');
 $('#chatForm').onsubmit = (e) => {
   e.preventDefault();
@@ -249,8 +261,9 @@ function clickTile(tx, ty) {
   if (p) { path = p; pending = null; }
 }
 
-let lastSent = 0, sentX = 0, sentY = 0;
+let lastSent = 0, sentX = 0, sentY = 0, stride = 0;
 function update(dt) {
+  const ox = my.x, oy = my.y;
   let dx = (keys.d ? 1 : 0) - (keys.a ? 1 : 0); // ←/→ 는 시점 회전 (view3d.js)
   let dy = (keys.s || keys.arrowdown ? 1 : 0) - (keys.w || keys.arrowup ? 1 : 0);
   if (typing()) dx = dy = 0;
@@ -272,6 +285,8 @@ function update(dt) {
     }
     if (!path.length && pending) { const o = pending; pending = null; if (near(o)) act(o); }
   }
+  stride += Math.hypot(my.x - ox, my.y - oy);
+  if (stride > 0.85) { stride = 0; Snd.step(); }
   for (const o of Object.values(others)) {
     if (o.tx == null) continue;
     const k = Math.min(1, dt * 14);

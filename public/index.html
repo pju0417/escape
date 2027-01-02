@@ -38,6 +38,7 @@
     <span id="roomTag"></span>
     <span id="where"></span>
     <span id="timer">60:00</span>
+    <button id="muteBtn" title="소리 켜기/끄기">🔊</button>
     <button id="hintBtn">💡 힌트</button>
   </header>
   <main>
@@ -86,7 +87,9 @@
   </div>
 </div>
 
+<script src="audio.js"></script>
 <script src="client.js"></script>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
 <script type="module" src="view3d.js"></script>
 </body>
 </html>
