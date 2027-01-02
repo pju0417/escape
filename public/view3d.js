@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from './vendor/RoundedBoxGeometry.js';
 import { RoomEnvironment } from './vendor/RoomEnvironment.js';
+import { GLTFLoader } from './vendor/GLTFLoader.js';
 
 const cv = document.querySelector('#cv'), labels = document.querySelector('#labels');
 const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true });
@@ -13,7 +14,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#070b16');
-scene.fog = new THREE.Fog(0x000000, 0.5, 90);
+scene.fog = new THREE.Fog(0x0b0806, 1.5, 42); // 멀수록 어둠에 잠긴다
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; // 금속·유리의 은은한 반사용
 scene.environmentIntensity = 0.22;
 const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 300);
@@ -99,6 +100,17 @@ const paintConcrete = (base, cracks = 3, rough = 1) => (x, w, h, b) => {
 const paintWall = (paper, wain) => (x, w, h, b) => {
   x.fillStyle = b ? '#888' : paper; x.fillRect(0, 0, w, h);
   if (!b) { for (let i = 0; i < 8; i++) shade(x, (i * w) / 8, 0, w / 16, h, -0.045); speckle(x, w, h, 3000, 0.05); }
+  if (wain !== 'glass') {                // 다마스크 무늬: 색은 은은하게, 요철은 살짝 도드라지게
+    const step = w / 2, col = b ? 'rgba(255,255,255,.22)' : 'rgba(255,240,210,.075)';
+    for (let r = 0; r * step * 0.8 < h * 0.63; r++) for (let c = -1; c < 3; c++) {
+      const cx = c * step + (r % 2 ? step / 2 : 0) + step / 2, cy = r * step * 0.8 + step * 0.45;
+      x.fillStyle = col;
+      x.beginPath(); x.ellipse(cx, cy, step * 0.11, step * 0.24, 0, 0, 6.3); x.fill();
+      for (const sgn of [-1, 1]) { x.beginPath(); x.ellipse(cx + sgn * step * 0.17, cy + step * 0.05, step * 0.06, step * 0.15, sgn * 0.6, 0, 6.3); x.fill(); }
+      x.beginPath(); x.arc(cx, cy - step * 0.31, step * 0.04, 0, 6.3); x.fill();
+      x.beginPath(); x.arc(cx, cy + step * 0.31, step * 0.03, 0, 6.3); x.fill();
+    }
+  }
   shade(x, 0, 0, w, h * 0.035, b ? 0.5 : 0.12); shade(x, 0, h * 0.035, w, 3, -0.4);          // 천장 몰딩
   const top = h * 0.63;
   if (wain === 'wood') {
@@ -126,6 +138,24 @@ const paintWall = (paper, wain) => (x, w, h, b) => {
     x.save(); x.translate(0, top + 32); x.beginPath(); x.rect(0, 0, w, h - top - 32); x.clip(); paintBricks('#7d7a72', '#4a4a46', 3, 2)(x, w, h - top - 32, b); x.restore();
   }
 };
+// 벽 위아래 구석에 그늘을 깔고(가짜 앰비언트 오클루전) 세월의 얼룩을 입힌다
+const aged = (paint) => (x, w, h, b) => {
+  paint(x, w, h, b);
+  if (b) return;
+  let g = x.createLinearGradient(0, 0, 0, h * 0.16); g.addColorStop(0, 'rgba(0,0,0,.42)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = g; x.fillRect(0, 0, w, h * 0.16);
+  g = x.createLinearGradient(0, h * 0.86, 0, h); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.5)');
+  x.fillStyle = g; x.fillRect(0, h * 0.86, w, h * 0.14);
+  for (let i = 0; i < 5; i++) { const cx = Math.random() * w, cy = Math.random() * h, r = rnd(30, 90); g = x.createRadialGradient(cx, cy, 0, cx, cy, r); g.addColorStop(0, `rgba(20,12,4,${rnd(0.03, 0.09)})`); g.addColorStop(1, 'rgba(20,12,4,0)'); x.fillStyle = g; x.fillRect(cx - r, cy - r, 2 * r, 2 * r); }
+};
+// 빛무리(전구·불꽃·달 둘레의 번짐)용 질감
+const glowTex = texture(128, 128, (x, w, h) => { const g = x.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.25, 'rgba(255,255,255,.35)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, w, h); }, true);
+function glow(parent, color, size, x, y, z) {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.6 }));
+  sp.scale.set(size, size, 1); sp.position.set(x, y, z);
+  parent.add(sp);
+  return sp;
+}
 const paintRug = (main, edge) => (x, w, h) => {
   x.fillStyle = main; x.fillRect(0, 0, w, h);
   speckle(x, w, h, 6000, 0.12, 3);
@@ -181,6 +211,7 @@ function flame(g, x, y, z, s = 1) {
   l.position.y = 0.45;
   f.add(l);
   f.userData.light = l; f.userData.base = 5 * s;
+  f.userData.glow = glow(f, 0xff8a3a, 1.5 * s, 0, 0.28 * s, 0);
   f.position.set(x, y, z);
   g.add(f);
   flames.push(f);
@@ -286,6 +317,39 @@ const models = {
 };
 
 
+// Tripo로 만든 3D 모델(public/models/*.glb). 불러오면 코드로 그린 기본 도형 중 앞쪽 몇 개를 감추고 대신 놓는다.
+// 파일을 못 읽으면 기본 도형이 그대로 남는다. [목표 높이(m), 감출 기본 도형 수, y회전, x이동, z이동, 최대 폭]
+const GLB = {
+  clock: [2.15, 5, 0, 0, 0, 0.8],
+  // 벽난로: 모델 안쪽에 그려진 불을 그을음 판으로 가리고(불은 퍼즐로 붙인다), 장작과 불꽃을 화실 안으로 옮긴다
+  fireplace: [1.5, 3, 0, 0, -0.12, 1.25, (g) => {
+    box(g, 0.56, 0.5, 0.02, 0x0d0a08, 0, 0.1, -0.24).castShadow = false;
+    for (const i of [3, 4]) { g.children[i].scale.setScalar(0.62); g.children[i].position.z -= 0.13; }
+    g.children[5].position.z = -0.06;
+  }],
+  bookshelf: [1.9, 5, Math.PI / 2, -0.3, 0, 1.0],
+  chest: [0.62, 3, 0, 0, 0, 0.9],
+  fountain: [0.95, 4, 0, 0, 0, 1.05],
+};
+const gltfLoader = new GLTFLoader();
+function upgrade(o, g) {
+  const c = GLB[o.id];
+  if (!c) return;
+  const [height, nHide, ry, dx, dz, maxW, after] = c, prim = g.children.slice(0, nHide);
+  gltfLoader.load('models/' + o.id + '.glb', (res) => {
+    const m = res.scene, b = new THREE.Box3().setFromObject(m), size = b.getSize(new THREE.Vector3()), ctr = b.getCenter(new THREE.Vector3());
+    const k = Math.min(height / size.y, maxW / size.x);
+    m.scale.setScalar(k);
+    m.position.set(-ctr.x * k, -b.min.y * k, -ctr.z * k);
+    const w = new THREE.Group();
+    w.add(m); w.rotation.y = ry; w.position.set(dx, 0, dz);
+    w.traverse((n) => { n.userData.obj = o; if (n.isMesh) { n.castShadow = n.receiveShadow = true; if (n.material.map) n.material.map.anisotropy = 8; } });
+    for (const p of prim) p.visible = false;
+    g.add(w);
+    if (after) { after(g); g.traverse((n) => { n.userData.obj = o; }); }
+  }, undefined, () => {});
+}
+
 // ───────── 월드 만들기 ─────────
 const rep = (p, u, v) => { p.map.repeat.set(u, v); p.bumpMap.repeat.set(u, v); return p; };
 const STYLE = {
@@ -297,7 +361,8 @@ const STYLE = {
   greenhouse: { floor: () => pair(512, 512, paintBricks('#8a8578', '#3f4a3a', 4, 3)), wall: paintWall('#000', 'glass'), light: 0xa8c4ff, rough: 0.9 },
 };
 const LINTEL = { wsdoor: 0x4a2f1c, ghdoor: 0x3e5c44, front: 0x4a2f1c, gate: 0x8a8680, glass: 0x3e5c44 };
-let built = false, objG = {}, walls, curtain, players = {}, marker, ring, spot, candle, roomLights = {}, bulbs = [];
+let built = false, objG = {}, walls, curtain, players = {}, marker, ring, spot, candle, roomLights = {}, bulbs = [], halos = [], dust, powerK = 0;
+const DUST_N = 220, dustV = new Float32Array(DUST_N * 3);
 function build() {
   built = true;
   const flat = (w, h, m, x, y, z, up) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); p.rotation.x = up ? -Math.PI / 2 : Math.PI / 2; p.position.set(x, y, z); p.receiveShadow = true; scene.add(p); return p; };
@@ -319,7 +384,7 @@ function build() {
       if (s.beams) for (let x = r.x + 1.5; x < r.x + r.w; x += 2.7) box(scene, 0.22, 0.2, r.h, 0x4a2f1c, x, WALL_H - 0.2, cz).castShadow = false;
     }
     // 방 안쪽을 향한 벽면 (방마다 다른 벽지)
-    const wallMat = new THREE.MeshStandardMaterial({ ...pair(256, 640, s.wall), roughness: 0.88, bumpScale: 1.6 }), faces = [];
+    const wallMat = new THREE.MeshStandardMaterial({ ...pair(256, 640, aged(s.wall)), roughness: 0.88, bumpScale: 1.6 }), faces = [];
     for (let x = r.x; x < r.x + r.w; x++) {
       if (isWall(x, r.y - 1)) faces.push([x + 0.5, r.y + 0.004, 0]);
       if (isWall(x, r.y + r.h)) faces.push([x + 0.5, r.y + r.h - 0.004, Math.PI]);
@@ -338,6 +403,7 @@ function build() {
     cyl(scene, 0.008, 0.008, cord, 0x222222, cx, WALL_H - cord, cz).castShadow = false;
     const sh = add(scene, new THREE.ConeGeometry(0.24, 0.16, 24, 1, true), mat(0x2f3a44, { side: THREE.DoubleSide, metalness: 0.7, roughness: 0.4 }), cx, WALL_H - cord - 0.05, cz); sh.castShadow = false;
     const bulb = ball(scene, 0.055, 0xfff2cc, cx, WALL_H - cord - 0.1, cz, { emissive: s.light }); bulbs.push(bulb.material);
+    halos.push(glow(scene, s.light, 1.1, cx, WALL_H - cord - 0.1, cz));
     const l = new THREE.PointLight(s.light, 0, 16, 1.7);
     l.position.set(cx, 2.05, cz);
     scene.add(l); roomLights[id] = l;
@@ -370,11 +436,13 @@ function build() {
     g.userData.update = models[o.id] ? models[o.id](g) : void box(g, 0.7, 0.7, 0.7, 0x888888);
     g.traverse((n) => { n.userData.obj = o; });
     scene.add(g); objG[o.id] = g;
+    upgrade(o, g);
   }
   // 조명: 지금 있는 방을 비추는 그림자 조명 하나 + 들고 다니는 촛불
   spot = new THREE.SpotLight(0xffe6c4, 0, 0, 1.25, 0.6, 1.7);
   spot.castShadow = true;
-  spot.shadow.mapSize.set(1024, 1024);
+  spot.shadow.mapSize.set(2048, 2048);
+  spot.shadow.radius = 5;
   spot.shadow.camera.near = 0.3; spot.shadow.camera.far = 9;
   spot.shadow.bias = -0.0008; spot.shadow.normalBias = 0.02;
   candle = new THREE.PointLight(0xffb366, 0, 11, 1.5);
@@ -384,6 +452,19 @@ function build() {
   for (let i = 0; i < 700; i++) { const a = Math.random() * 6.283, e = Math.random() * 1.4 + 0.1; sp.push(Math.cos(a) * Math.cos(e) * 200, Math.sin(e) * 200, Math.sin(a) * Math.cos(e) * 200); }
   const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
   scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xdde6ff, size: 1.6, sizeAttenuation: false, fog: false })));
+  // 달: 온실 유리 지붕 너머에 떠 있다
+  const moon = new THREE.Mesh(new THREE.CircleGeometry(7, 40), new THREE.MeshBasicMaterial({ color: 0xf2f4ff, fog: false }));
+  const gh = M.rooms.greenhouse, mp = new THREE.Vector3(gh.x + gh.w / 2 + 30, 170, gh.y + gh.h / 2 - 60);
+  moon.position.copy(mp); moon.lookAt(gh.x + gh.w / 2, 0, gh.y + gh.h / 2);
+  scene.add(moon);
+  glow(scene, 0x9fb4ff, 70, mp.x, mp.y, mp.z).material.fog = false;
+  // 빛 속을 떠다니는 먼지
+  const dp = new Float32Array(DUST_N * 3);
+  for (let i = 0; i < DUST_N; i++) { dp[i * 3] = rnd(-4, 4); dp[i * 3 + 1] = rnd(0.15, 2.5); dp[i * 3 + 2] = rnd(-4, 4); dustV[i * 3] = rnd(-0.05, 0.05); dustV[i * 3 + 1] = rnd(-0.03, 0.012); dustV[i * 3 + 2] = rnd(-0.05, 0.05); }
+  const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(dp, 3));
+  dust = new THREE.Points(dg, new THREE.PointsMaterial({ map: glowTex, color: 0xffe2b8, size: 0.035, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false }));
+  dust.frustumCulled = false;
+  scene.add(dust);
   marker = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.24, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 }));
   marker.rotation.x = -Math.PI / 2;
   ring = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.7, 40), new THREE.MeshBasicMaterial({ color: 0xf0b651, transparent: true, opacity: 0.8 }));
@@ -453,28 +534,33 @@ window.resize3d = () => {
 };
 addEventListener('resize', window.resize3d);
 
+const objById = {};
 const turnTo = (target, k) => { let d = target - yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); yaw += d * k; };
 let lastT = 0, prevX = 0, prevY = 0, face = null, drag = null, walked = 0, lastRoom = 'lobby';
 window.render3d = () => {
-  if (!built) { build(); window.resize3d(); prevX = my.x; prevY = my.y; }
+  if (!built) { build(); window.resize3d(); prevX = my.x; prevY = my.y; for (const o of M.objs) objById[o.id] = o; }
   const t = performance.now() / 1000, dt = Math.min(0.1, t - lastT);
   lastT = t;
   const here = roomOf(my.x, my.y), blind = here === 'basement' && !st.light;
   if (here) lastRoom = here;
   // 조명: 전기가 들어오기 전에는 어둑하고, 들어오면 환해진다
-  const pw = st.power ? 1 : 0.6;
-  hemi.intensity = blind ? 0 : st.power ? 0.7 : 0.45;
-  scene.environmentIntensity = blind ? 0 : 0.22 * (st.power ? 1 : 0.6);
-  for (const id in roomLights) roomLights[id].intensity = (id === 'basement' && !st.power ? 0 : 7) * pw * (id === lastRoom ? 0.45 : 1);
-  for (const m of bulbs) m.emissiveIntensity = st.power ? 4 : 0.5;
+  // 켜질 때는 서서히 밝아지고, 그 전에는 낡은 전구가 이따금 깜빡인다
+  powerK += ((st.power ? 1 : 0) - powerK) * Math.min(1, dt * 1.4);
+  const buzz = 1 - (1 - powerK) * (Math.sin(t * 3.1) + Math.sin(t * 7.3) + Math.sin(t * 13.7) > 2.15 ? 0.5 + 0.3 * Math.sin(t * 61) : 0);
+  const pw = (0.6 + 0.4 * powerK) * buzz;
+  hemi.intensity = blind ? 0 : 0.45 + 0.25 * powerK;
+  scene.environmentIntensity = blind ? 0 : 0.22 * (0.6 + 0.4 * powerK);
+  for (const id in roomLights) roomLights[id].intensity = (id === 'basement' ? powerK : 1) * 7 * pw * (id === lastRoom ? 0.45 : 1);
+  for (const m of bulbs) m.emissiveIntensity = (0.5 + 3.5 * powerK) * buzz;
+  for (const h of halos) h.material.opacity = blind ? 0 : (0.16 + 0.4 * powerK) * buzz;
   const R = M.rooms[lastRoom];
   spot.position.set(R.x + R.w / 2, 2.1, R.y + R.h / 2);
   spot.target.position.set(R.x + R.w / 2, 0, R.y + R.h / 2);
-  spot.intensity = (lastRoom === 'basement' && !st.power ? 0 : 26) * pw;
-  const flick = 0.85 + 0.1 * Math.sin(t * 11) + 0.08 * Math.sin(t * 23.7);
+  spot.intensity = (lastRoom === 'basement' ? powerK : 1) * 26 * pw;
+  const flick = 0.85 + 0.1 * Math.sin(t * 11) + 0.08 * Math.sin(t * 23.7) + 0.05 * Math.sin(t * 37.3);
   candle.intensity = st.inv.includes('litcandle') ? 4.5 * flick : 0;
-  for (const f of flames) if (f.visible) { f.userData.light.intensity = f.userData.base * flick; f.scale.y = 0.9 + 0.25 * flick * Math.abs(Math.sin(t * 7 + f.position.x)); }
-  scene.fog.far = blind ? 2.2 : 90;
+  for (const f of flames) if (f.visible) { f.userData.light.intensity = f.userData.base * flick; f.userData.glow.material.opacity = 0.45 * flick; f.scale.y = 0.9 + 0.25 * flick * Math.abs(Math.sin(t * 7 + f.position.x)); }
+  scene.fog.far = blind ? 2.2 : 42;
   curtain.visible = !st.light;
   for (const o of M.objs) {
     const g = objG[o.id];
@@ -501,6 +587,19 @@ window.render3d = () => {
   camera.rotation.set(pitch, yaw, 0);
   camera.updateMatrixWorld();
   candle.position.set(my.x - Math.sin(yaw) * 0.25, 1.25, my.y - Math.cos(yaw) * 0.25);
+  // 먼지: 천천히 떠다니며, 시야를 벗어나면 반대편에서 다시 나타난다
+  dust.visible = !blind;
+  const dpos = dust.geometry.attributes.position, da = dpos.array;
+  for (let i = 0; i < DUST_N * 3; i += 3) {
+    da[i] += (dustV[i] + Math.sin(t * 0.5 + i) * 0.02) * dt; da[i + 1] += dustV[i + 1] * dt; da[i + 2] += (dustV[i + 2] + Math.cos(t * 0.4 + i) * 0.02) * dt;
+    if (da[i] - my.x > 4) da[i] -= 8; else if (da[i] - my.x < -4) da[i] += 8;
+    if (da[i + 2] - my.y > 4) da[i + 2] -= 8; else if (da[i + 2] - my.y < -4) da[i + 2] += 8;
+    if (da[i + 1] < 0.1) da[i + 1] = 2.5; else if (da[i + 1] > 2.55) da[i + 1] = 0.15;
+  }
+  dpos.needsUpdate = true;
+  // 공간음: 벽난로·괘종시계·기계는 가까울수록 크게, 다른 방에서는 벽 너머로 희미하게
+  const vol = (id, on) => { const o = on && objById[id]; if (!o) return 0; const k = Math.max(0, 1 - Math.hypot(o.x + 0.5 - my.x, o.y + 0.5 - my.y) / 11); return k * k * (o.room === lastRoom ? 1 : 0.3); };
+  Snd.ambient({ room: lastRoom, power: !!st.power, fire: vol('fireplace', (st.objs.fireplace || {}).lit), clock: vol('clock', true), machine: vol('machine', st.power) });
   // 다른 플레이어 (내 모습은 그리지 않는다)
   const seen = {};
   for (const p of st.players) {

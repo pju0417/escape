@@ -286,7 +286,7 @@ function update(dt) {
     if (!path.length && pending) { const o = pending; pending = null; if (near(o)) act(o); }
   }
   stride += Math.hypot(my.x - ox, my.y - oy);
-  if (stride > 0.85) { stride = 0; Snd.step(); }
+  if (stride > 0.85) { stride = 0; Snd.step(roomOf(my.x, my.y)); }
   for (const o of Object.values(others)) {
     if (o.tx == null) continue;
     const k = Math.min(1, dt * 14);

@@ -78,3 +78,5 @@ nav button.on { color: #efe6d8; border-bottom-color: #c98a2b; }
   #help { display: none; }
   #narr { bottom: 8px; }
 }
+/* 화면 가장자리를 살짝 어둡게 (비네트) */
+#stage::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 52%, rgba(0, 0, 0, .5) 100%); }
